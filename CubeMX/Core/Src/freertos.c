@@ -65,6 +65,62 @@ void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 /* GetIdleTaskMemory prototype (linked to static allocation support) */
 void vApplicationGetIdleTaskMemory( StaticTask_t **ppxIdleTaskTCBBuffer, StackType_t **ppxIdleTaskStackBuffer, uint32_t *pulIdleTaskStackSize );
 
+/* Hook prototypes */
+void configureTimerForRunTimeStats(void);
+unsigned long getRunTimeCounterValue(void);
+
+/* USER CODE BEGIN 1 */
+/* Functions needed when configGENERATE_RUN_TIME_STATS is on */
+#if configGENERATE_RUN_TIME_STATS
+#define DWT_RUN_TIME_STATS_HZ 10000U
+
+static BaseType_t runTimeStatsStarted;
+static uint32_t lastDwtCycle;
+static uint32_t dwtCyclesPerStatsTick;
+static uint64_t elapsedDwtCycles;
+
+__weak void configureTimerForRunTimeStats(void)
+{
+    dwtCyclesPerStatsTick = SystemCoreClock / DWT_RUN_TIME_STATS_HZ;
+}
+
+void startDwtRunTimeStats(void)
+{
+    const uint32_t interruptMask = __get_PRIMASK();
+    __disable_irq();
+    lastDwtCycle = DWT->CYCCNT;
+    runTimeStatsStarted = pdTRUE;
+    __set_PRIMASK(interruptMask);
+}
+
+static uint64_t readDwtRunTimeCycles(void)
+{
+    const uint32_t interruptMask = __get_PRIMASK();
+    __disable_irq();
+    if (runTimeStatsStarted == pdTRUE)
+    {
+        const uint32_t currentCycle = DWT->CYCCNT;
+        /* Unsigned subtraction accounts for a 32-bit wrap between samples. */
+        elapsedDwtCycles += (uint32_t)(currentCycle - lastDwtCycle);
+        lastDwtCycle = currentCycle;
+    }
+    const uint64_t cycles = elapsedDwtCycles;
+    __set_PRIMASK(interruptMask);
+    return cycles;
+}
+
+void sampleDwtRunTimeStats(void)
+{
+    (void)readDwtRunTimeCycles();
+}
+
+__weak unsigned long getRunTimeCounterValue(void)
+{
+    return (uint32_t)(readDwtRunTimeCycles() / dwtCyclesPerStatsTick);
+}
+#endif
+/* USER CODE END 1 */
+
 /* USER CODE BEGIN GET_IDLE_TASK_MEMORY */
 static StaticTask_t xIdleTaskTCBBuffer;
 static StackType_t xIdleStack[configMINIMAL_STACK_SIZE];
@@ -106,11 +162,11 @@ void MX_FREERTOS_Init(void) {
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 512);
+  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* definition and creation of demo_task */
-  osThreadDef(demo_task, start_demo_task, osPriorityIdle, 0, 256);
+  osThreadDef(demo_task, start_demo_task, osPriorityIdle, 0, 128);
   demo_taskHandle = osThreadCreate(osThread(demo_task), NULL);
 
   /* definition and creation of mission_planer_ */
