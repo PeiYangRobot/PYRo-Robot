@@ -36,3 +36,4 @@ tests/
 .vscode
 !*/CMakeLists.txt
 !CMakeLists.txt
+/PYRo/
